@@ -14,5 +14,3 @@ export const ERROR_MESSAGE: Record<ErrorCode, string> = {
 // Any thrown value → user-facing copy: a typed ApiError maps by code, anything else is a generic 500.
 export const messageFor = (error: unknown): string =>
   error instanceof ApiError ? ERROR_MESSAGE[error.code] : ERROR_MESSAGE.INTERNAL;
-
-export type { ErrorCode };

@@ -53,6 +53,8 @@ function serialize(filters: TaskListFilters, view: TaskView): string {
 
 // Board's three columns *are* the status axis, so its effective query drops `status`, forces page 1
 // and fetches up to MAX_PAGE_SIZE, then the view groups client-side. Table uses filters as-is.
+// Known limit: a board with more than MAX_PAGE_SIZE matching tasks shows only the first page;
+// server-side per-column pagination is the follow-up.
 function toEffective(filters: TaskListFilters, view: TaskView): TaskListFilters {
   if (view !== 'board') return filters;
   const next = { ...filters, page: 1, size: MAX_PAGE_SIZE };
