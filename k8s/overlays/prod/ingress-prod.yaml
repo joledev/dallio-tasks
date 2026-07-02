@@ -1,0 +1,22 @@
+# Prod host. (Base already targets this host + TLS secret; this patch makes the
+# prod domain explicit/authoritative for the overlay.)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dallio-tasks
+spec:
+  tls:
+    - hosts:
+        - dallio-tasks.joledev.com
+      secretName: dallio-tasks-tls
+  rules:
+    - host: dallio-tasks.joledev.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dallio-tasks
+                port:
+                  name: http
