@@ -21,6 +21,9 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# The app ships no static assets, so the repo has no public/; create it so the runner's
+# standalone copy of /app/public always succeeds.
+RUN mkdir -p public
 # A syntactically valid but unreachable URL: Prisma/Next only need it present at build
 # time — no DB connection is made while collecting page data.
 ENV DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build?schema=public"
