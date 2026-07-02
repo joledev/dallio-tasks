@@ -47,3 +47,7 @@ next-env.d.ts
 process/
 graphify-out/
 *.agent.log
+
+# Playwright
+playwright-report/
+test-results/
