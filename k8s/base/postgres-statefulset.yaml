@@ -1,0 +1,101 @@
+# In-cluster Postgres for the app. StatefulSet + volumeClaimTemplate on the
+# default `local-path` StorageClass.
+#
+# DATA SAFETY (read before you `kubectl delete`):
+#   - `local-path` PVs default to reclaimPolicy: Delete. Deleting the PVC (or the
+#     namespace) will DELETE the underlying data. StatefulSet volumeClaimTemplates
+#     are NOT garbage-collected when the StatefulSet is deleted, but they ARE
+#     removed if you delete the namespace or the PVC by hand.
+#   - To make data survive a casual `delete`, patch the bound PV to Retain once
+#     it exists (do this out-of-band after first apply):
+#       PV=$(kubectl -n dallio-tasks get pvc data-dallio-postgres-0 \
+#              -o jsonpath='{.spec.volumeName}')
+#       kubectl patch pv "$PV" -p \
+#         '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+#   - For a real prod DB prefer a managed Postgres (Neon) — this StatefulSet is the
+#     self-hosted default for the k3s deploy.
+# Headless Service backing the StatefulSet. DATABASE_URL targets `dallio-postgres:5432`.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dallio-postgres
+  labels:
+    app.kubernetes.io/name: dallio-tasks
+    app.kubernetes.io/component: postgres
+spec:
+  clusterIP: None # headless (stable per-pod DNS via the StatefulSet)
+  selector:
+    app.kubernetes.io/name: dallio-tasks
+    app.kubernetes.io/component: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dallio-postgres
+  labels:
+    app.kubernetes.io/name: dallio-tasks
+    app.kubernetes.io/component: postgres
+spec:
+  serviceName: dallio-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dallio-tasks
+      app.kubernetes.io/component: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dallio-tasks
+        app.kubernetes.io/component: postgres
+    spec:
+      securityContext:
+        # postgres:16-alpine runs as uid 70 (postgres); let it own the volume.
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          # Credentials + POSTGRES_DB come from the postgres Secret (out-of-band,
+          # see secret.example.yaml). PGDATA points at a subdir so the mount root
+          # (which may contain lost+found) is not used directly.
+          envFrom:
+            - secretRef:
+                name: dallio-postgres
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 5Gi

@@ -1,0 +1,70 @@
+# TEMPLATE — pre-rollout migration Job. Do NOT apply base/ directly; scripts/deploy.sh
+# renders the prod overlay and substitutes the per-SHA name so each deploy gets a
+# fresh, immutable Job (Jobs are not mutable once created).
+#
+# deploy.sh replaces the `__IMAGE_TAG__` placeholder in the name (→ `migrate-<sha>`)
+# AND rewrites the image `:latest` → `:<sha>` so the Job runs the SAME image as the
+# app being rolled out.
+#
+# It runs `prisma migrate deploy` from /migrate (the self-contained CLI baked into
+# the runtime image). DATABASE_URL comes from the app Secret.
+#
+# INVOCATION NOTE: we call the Prisma CLI bin DIRECTLY (`node .../prisma migrate
+# deploy`) rather than `pnpm exec prisma migrate deploy`. In this hardened Job
+# (non-root, read-only root FS, no network), `pnpm exec` is hostile: corepack
+# tries to fetch pnpm at runtime, and pnpm insists on a package.json workspace +
+# a writable cwd for its dep-status check. The direct bin needs none of that and
+# runs the same `prisma migrate deploy`. Verified in the built image.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate-__IMAGE_TAG__
+  labels:
+    app.kubernetes.io/name: dallio-tasks
+    app.kubernetes.io/component: migrate
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 3600 # auto-clean finished Jobs after 1h
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dallio-tasks
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: ghcr.io/joledev/dallio-tasks:latest # deploy.sh rewrites :latest → :<sha>
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "cd /migrate && node node_modules/prisma/build/index.js migrate deploy"]
+          env:
+            # Writable HOME so any lib reading $HOME has a spot under the read-only root FS.
+            - name: HOME
+              value: /tmp
+          envFrom:
+            - secretRef:
+                name: dallio-tasks-app
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

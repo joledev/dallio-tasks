@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: dallio-tasks
+
+resources:
+  - ../../base
+
+# Image pin. scripts/deploy.sh overrides the tag per-deploy with the commit SHA:
+#   kubectl kustomize --load-restrictor=... | sed  OR  `kustomize edit set image`.
+# The CD workflow calls deploy.sh <sha>, which substitutes newTag before render.
+images:
+  - name: ghcr.io/joledev/dallio-tasks
+    newName: ghcr.io/joledev/dallio-tasks
+    newTag: latest # replaced with the commit SHA at deploy time
+
+# Prod host + prod resources/replicas via a strategic-merge patch.
+patches:
+  - path: deployment-prod.yaml
+    target:
+      kind: Deployment
+      name: dallio-tasks
+  - path: ingress-prod.yaml
+    target:
+      kind: Ingress
+      name: dallio-tasks
