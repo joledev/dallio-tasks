@@ -14,9 +14,9 @@ permissions:
 
 jobs:
   verify:
-    # Self-hosted runner (phoneserver). pnpm is provisioned via corepack (below);
-    # setup-node is intentionally NOT used so we don't fight the runner's Node.
-    runs-on: [self-hosted]
+    # GitHub-hosted: Node pinned via setup-node, pnpm via corepack. (Deploy — cd.yml —
+    # stays self-hosted because it needs SSH access to the private k3s cluster.)
+    runs-on: ubuntu-latest
 
     services:
       # Ephemeral Postgres for integration tests: a CI service container rather than
@@ -41,6 +41,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
 
       # pnpm via corepack (version pinned by package.json "packageManager").
       - name: Enable pnpm (corepack)
